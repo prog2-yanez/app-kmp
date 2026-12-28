@@ -18,6 +18,10 @@ kotlin {
     }
 
     sourceSets {
+        // kotlin.time.Instant y Clock todavía están marcados como experimentales en Kotlin 2.2
+        all {
+            languageSettings.optIn("kotlin.time.ExperimentalTime")
+        }
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)

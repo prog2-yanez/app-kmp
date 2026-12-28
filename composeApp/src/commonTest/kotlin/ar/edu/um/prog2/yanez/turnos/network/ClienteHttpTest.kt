@@ -27,11 +27,17 @@ class ClienteHttpTest {
     data class Saludo(val texto: String)
 
     private val pedidos = mutableListOf<HttpRequestData>()
+    private var rechazos = 0
 
     private fun cliente(
         token: String? = null,
         respuesta: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData
-    ): HttpClient = ClienteHttp { token }.crear(MockEngine { pedido ->
+    ): HttpClient = ClienteHttp(object : FuenteDeToken {
+        override fun token() = token
+        override fun tokenRechazado() {
+            rechazos++
+        }
+    }).crear(MockEngine { pedido ->
         pedidos += pedido
         respuesta(pedido)
     })
@@ -105,6 +111,42 @@ class ClienteHttpTest {
 
         assertFailsWith<ErrorApi.SinRespuesta> { http.get("http://servicio/cuenta") }
     }
+
+    @Test
+    fun unTokenVencidoAvisaQueSeRechazoElToken() = runTest {
+        val http = cliente(token = "token-vencido") {
+            respond(problema(401, "token-invalido"), HttpStatusCode.Unauthorized, PROBLEM_JSON)
+        }
+
+        assertFailsWith<ErrorApi.ErrorDelServicio> { http.get("http://servicio/reservas") }
+
+        assertEquals(1, rechazos)
+    }
+
+    @Test
+    fun unaContraseniaEquivocadaNoCierraNingunaSesion() = runTest {
+        val http = cliente(token = null) {
+            respond(problema(401, "credenciales-invalidas"), HttpStatusCode.Unauthorized, PROBLEM_JSON)
+        }
+
+        assertFailsWith<ErrorApi.ErrorDelServicio> { http.get("http://servicio/cuenta/login") }
+
+        assertEquals(0, rechazos)
+    }
+
+    @Test
+    fun unPedidoSinTokenRechazadoNoCierraNingunaSesion() = runTest {
+        val http = cliente(token = null) {
+            respond(problema(401, "no-autenticado"), HttpStatusCode.Unauthorized, PROBLEM_JSON)
+        }
+
+        assertFailsWith<ErrorApi.ErrorDelServicio> { http.get("http://servicio/cuenta") }
+
+        assertEquals(0, rechazos)
+    }
+
+    private fun problema(status: Int, codigo: String) =
+        """{"type":"urn:turnos:error:$codigo","status":$status,"detail":"detalle"}"""
 
     private companion object {
         val JSON = headersOf(HttpHeaders.ContentType, "application/json")

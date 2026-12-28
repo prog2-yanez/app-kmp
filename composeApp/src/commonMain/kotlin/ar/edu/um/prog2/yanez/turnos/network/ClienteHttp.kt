@@ -13,6 +13,9 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.request
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.io.IOException
@@ -45,8 +48,19 @@ class ClienteHttp(private val fuenteDeToken: FuenteDeToken) {
         val problema = runCatching {
             JsonApp.json.decodeFromString(ProblemDetail.serializer(), respuesta.bodyAsText())
         }.getOrNull()
-        return ErrorApi.ErrorDelServicio(respuesta.status.value, problema?.codigo(), problema?.detail)
+        val error = ErrorApi.ErrorDelServicio(respuesta.status.value, problema?.codigo(), problema?.detail)
+        if (rechazaElToken(respuesta, error)) {
+            fuenteDeToken.tokenRechazado()
+        }
+        return error
     }
+
+    // Solo cuenta un 401 de token vencido o inválido en un pedido que llevaba token. Una contraseña equivocada
+    // en el login (credenciales-invalidas) no tiene sesión que cerrar.
+    private fun rechazaElToken(respuesta: HttpResponse, error: ErrorApi.ErrorDelServicio): Boolean =
+        error.status == HttpStatusCode.Unauthorized.value &&
+            error.codigo in CODIGOS_DE_TOKEN_RECHAZADO &&
+            respuesta.request.headers.contains(HttpHeaders.Authorization)
 
     // Los errores de red se convierten en errores de la app; el resto sigue como está
     private fun traducir(causa: Throwable): Throwable = when (causa) {
@@ -60,5 +74,6 @@ class ClienteHttp(private val fuenteDeToken: FuenteDeToken) {
     companion object {
         const val TIEMPO_CONEXION_MS = 10_000L
         const val TIEMPO_PEDIDO_MS = 15_000L
+        val CODIGOS_DE_TOKEN_RECHAZADO = setOf("token-invalido", "no-autenticado")
     }
 }

@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
@@ -17,6 +18,10 @@ kotlin {
     }
 
     sourceSets {
+        // kotlin.time.Instant y Clock todavía están marcados como experimentales en Kotlin 2.2
+        all {
+            languageSettings.optIn("kotlin.time.ExperimentalTime")
+        }
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
@@ -27,9 +32,18 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(libs.voyager.navigator)
+            implementation(libs.androidx.lifecycle.viewmodel.compose)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.cio)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.serialization.kotlinx.json)
+            implementation(libs.kotlinx.serialization.json)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
         }
     }
 }
@@ -44,6 +58,13 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0.0"
+
+        // Las URLs de los servicios salen de gradle.properties y se pueden cambiar con -P al compilar
+        buildConfigField("String", "CATALOGO_URL", "\"${propiedad("catalogoUrl")}\"")
+        buildConfigField("String", "TURNOS_URL", "\"${propiedad("turnosUrl")}\"")
+    }
+    buildFeatures {
+        buildConfig = true
     }
     packaging {
         resources {
@@ -60,6 +81,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 }
+
+// Una URL que falta corta el build con un mensaje claro, en vez de compilar una app que no se conecta
+fun propiedad(nombre: String): String =
+    providers.gradleProperty(nombre).orNull?.takeIf { it.isNotBlank() }
+        ?: error("Falta la propiedad $nombre en gradle.properties")
 
 dependencies {
     debugImplementation(compose.uiTooling)

@@ -11,8 +11,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val contenedor = (application as TurnosApplication).contenedor
         setContent {
-            App().Content()
+            App(contenedor).Content()
         }
     }
 }
